@@ -1,0 +1,21 @@
+{
+  "name": "uisp-mcp",
+  "version": "1.0.0",
+  "type": "module",
+  "bin": {
+    "uisp-mcp": "./src/index.ts"
+  },
+  "scripts": {
+    "start": "bun src/index.ts",
+    "build": "bun build --compile src/index.ts --outfile uisp-mcp",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "bun-types": "^1.4.5",
+    "typescript": "^7"
+  }
+}
