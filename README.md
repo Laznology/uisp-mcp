@@ -1,6 +1,6 @@
 # uisp-mcp
 
-MCP stdio server for the [UISP](https://www.ui.com/software/uisp/) REST API (`/nms/api/v2.1`). Read-only monitoring tools for sites, devices, outages, logs, data links, gateways, tasks, firmware, and speed tests. Types come straight from UISP's own Swagger spec — no invented parameters.
+MCP stdio server for the [UISP Network API](https://www.ui.com/software/uisp/) (`/nms/api/v2.1`). Discover and call operations from the bundled Swagger catalog without loading hundreds of tool definitions into the model's context.
 
 ## Requirements
 
@@ -18,29 +18,29 @@ Env vars are read at startup:
 
 ```bash
 export UISP_BASE_URL=https://uisp.example.com
-export UISP_API_KEY=<your-token>
+export UISP_API_KEY='your-token'
 npx github:laznology/uisp-mcp
 ```
 
-`npx` always fetches the latest commit, so updates are automatic. To pin a version, use a tag:
+To pin a build, use a published Git tag or commit instead of the default branch. Do not rely on `npx` to refresh its cache automatically:
 
 ```bash
-npx github:laznology/uisp-mcp#v1.0.0
+npx 'github:laznology/uisp-mcp#<commit>'
 ```
 
 ## Standalone binary (no Bun needed)
 
-Build once with Bun, then run the binary anywhere:
+Build once with Bun, then run the binary on the matching OS and architecture:
 
 ```bash
 git clone https://github.com/laznology/uisp-mcp.git
 cd uisp-mcp
 bun install
 bun run build            # produces ./uisp-mcp
-UISP_BASE_URL=https://uisp.example.com UISP_API_KEY=<token> ./uisp-mcp
+UISP_BASE_URL=https://uisp.example.com UISP_API_KEY='your-token' ./uisp-mcp
 ```
 
-The binary is Linux x64. Update:
+The default build targets the build machine. Update a source checkout:
 
 ```bash
 git pull && bun install && bun run build
@@ -87,6 +87,7 @@ Point your MCP client at the command. Pick whichever install you use:
 |-----|----------|-------------|
 | `UISP_BASE_URL` | yes | UISP instance URL, e.g. `https://uisp.example.com` (hosted cloud or self-hosted) |
 | `UISP_API_KEY` | yes | Account token from UISP console (Settings → Users → API tokens). Sent as `x-auth-token` |
+| `UISP_ALLOW_WRITES` | no | Set to `1` to enable state-changing calls. Each call also needs `confirm: true` after explicit user approval. Leave unset for monitoring. |
 
 ## Getting a token
 
@@ -94,39 +95,29 @@ In UISP: **Settings → Users → API tokens → Create**. Every instance has it
 
 ### Recommended scope
 
-| Scope | Access | Use for this MCP server |
-|-------|--------|-------------------------|
-| `guest` | Read-only view of sites/devices/outages the user can see | **Recommended.** Lowest privilege; enough for every tool here |
-| `admin` | Read + write configuration, users, tokens, backups | Not needed — this server never writes |
-| `superadmin` | Full server control (settings, SMTP, backups, other users' tokens) | Never use — a leak exposes the whole instance |
+| Scope | Use for this MCP server |
+|-------|-------------------------|
+| Read Only (`guest`) | **Recommended.** Start here for monitoring. UISP still enforces the token's permissions; some operations may return `403`. |
+| Admin (`admin`) | Only for intentional administration that needs more permissions. Use a separate token from monitoring. |
+| Super Admin (`superadmin`) | Do not use for routine MCP access. It gives a leaked token broad control over the instance. |
 
-UISP ties token scope to the creating user's scope (a user can only issue a token at or below their own scope). Create a dedicated `guest` user for this integration rather than issuing a token from an admin account.
-
-`guest` still sees CRM-linked customer names on some site/client reads. Scope tool access at the MCP client if that data is sensitive.
-
-This server only calls `GET` endpoints. Even an `admin`/`superadmin` token adds no capability here — it only widens the blast radius if the token leaks.
+Do not commit tokens. Network site and client responses may include CRM-linked data even though CRM routes are disabled.
 
 ## Available tools
 
-- **Sites:** `uisp_list_sites`, `uisp_get_site`, `uisp_search_sites`, `uisp_list_site_clients`, `uisp_get_site_statistics`, `uisp_get_site_traffic_summary`
-- **Devices:** `uisp_list_devices`, `uisp_get_device`, `uisp_get_device_detail`, `uisp_get_device_statistics`, `uisp_list_device_interfaces`, `uisp_get_device_by_mac`, `uisp_list_discovered_devices`
-- **Outages:** `uisp_list_outages`
-- **Logs:** `uisp_list_logs`
-- **Data links:** `uisp_list_data_links`, `uisp_get_data_link`, `uisp_list_site_data_links`
-- **Gateways:** `uisp_list_gateways`, `uisp_get_gateway`
-- **Tasks:** `uisp_list_tasks`, `uisp_get_tasks_in_progress`
-- **Firmware:** `uisp_list_firmwares`
-- **Speed test:** `uisp_get_speed_tests`
-- **System:** `uisp_get_version`, `uisp_get_network_statistics`, `uisp_get_summary`
+- `uisp_list_endpoints`: search by keyword, tag, or HTTP method. Returns up to 20 short results; use `nextOffset` for the next page.
+- `uisp_get_endpoint`: pass an exact key like `GET /logs` for its arguments and response schemas. Pass a `#/definitions/...` reference to inspect one schema definition.
+- `uisp_call`: pass the exact endpoint key and its named `args`. Example: `{"key":"GET /logs","args":{"count":10,"page":1}}`. Unknown parameters are rejected before the request. Start with small UISP queries: array results return at most 20 items per MCP page, and large or binary responses are omitted rather than dumped into the model. A write response cannot be paged.
 
 ## Scope
 
-Read-only. Write endpoints (POST/PUT/DELETE), credential vaults, API-token/user administration, and device config are not exposed. Tool parameters and response shapes come from the UISP Swagger spec; verify against your instance at `https://<instance>/nms/api-docs/`.
+CRM routes, credential and identity administration, device passthrough, active discovery, and sensitive server operations are excluded. Firmware and site-image uploads lack a request format in this Swagger and are not exposed. Network writes are off by default, including the GET operations that refresh device data. The confirmation argument is not a trusted approval channel: also require tool approval in your MCP host before enabling writes.
 
 ## Development
 
 ```bash
 bun install
+bun run generate    # regenerate the catalog after replacing swagger.json
 bun run start       # bun src/index.ts
 bun run build       # bun build --compile src/index.ts --outfile uisp-mcp
 bun run typecheck   # tsc --noEmit
